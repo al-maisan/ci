@@ -1,7 +1,10 @@
-# actionlint v1.7.12 does not know job.workflow_repository / job.workflow_sha
-# yet; GitHub documents both (contexts reference, "job context"), and the
-# self-test in ci.yml uses them.
+# actionlint v1.7.12 knows neither the ubuntu-26.04 runner image nor
+# job.workflow_repository / job.workflow_sha yet; GitHub has all three (runner
+# images list; contexts reference, "job context"), and the self-test in ci.yml
+# runs them.
+self-hosted-runner:
+  labels: [ubuntu-26.04]
 paths:
-  .github/workflows/go-deps.yml:
+  .github/workflows/go-*.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined'

@@ -5,26 +5,18 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: .go-version
-      - run: shellcheck scripts/*.sh
-      - run: for t in scripts/*_test.sh; do "$t" || exit 1; done
-      - run: go tool actionlint
-
-  # go-deps.yml on this repo itself (its go.mod only holds the tools), so a
-  # change to it is tried before callers pin it.
+  # go-ci.yml and go-deps.yml on this repo itself, so a change to them is
+  # tried before callers pin it. go-deps here only holds the tools.
+  ci:
+    uses: ./.github/workflows/go-ci.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
   self:
-    uses: ./.github/workflows/go-deps.yml
+    uses: ./.github/workflows/go-deps.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
     with:
       distro-images: '["ubuntu:26.04", "fedora:44"]'

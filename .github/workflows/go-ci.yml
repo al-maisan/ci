@@ -1,0 +1,110 @@
+# CI for a Go repo, called from the repo's ci.yml.
+#   test       the Go in go-version-file, go mod verify, go mod tidy -diff,
+#              golangci-lint (when a version is given), then `make <target>`.
+#              The repo's Makefile holds the repo-specific checks, so
+#              `make ci` locally runs what CI runs.
+#   workflows  actionlint and zizmor on the repo's .github
+# Rules: pinned runner image, a token without permissions, actions pinned by
+# commit, no secrets, credentials never left in the checkout. The Go cache is
+# saved only by a push to the default branch, never by a pull request, so a
+# PR cannot plant build results for main.
+name: go-ci
+
+on:
+  workflow_call:
+    inputs:
+      go-version-file:
+        description: File with the release Go version (MAJOR.MINOR.PATCH), or a go.mod with a toolchain line
+        type: string
+        default: .go-version
+      golangci-lint:
+        description: golangci-lint version to install (e.g. v2.16.0); empty installs none
+        type: string
+        default: ""
+      fetch-depth:
+        description: Commits to fetch; 0 fetches all history and tags
+        type: number
+        default: 1
+      target:
+        description: Make target to run
+        type: string
+        default: ci
+
+permissions: {}
+
+env:
+  CI_DIR: .al-maisan-ci
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+      - id: gocache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('**/go.mod', '**/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+      - run: go mod verify
+      - run: go mod tidy -diff
+      - if: inputs.golangci-lint != ''
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ inputs.golangci-lint }}
+          install-only: true
+      - env:
+          TARGET: ${{ inputs.target }}
+        run: make "$TARGET"
+      - if: >-
+          github.event_name == 'push' && steps.gocache.outputs.cache-hit != 'true' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
+
+  workflows:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ${{ env.CI_DIR }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ env.CI_DIR }}/.go-version
+          cache: false
+      # This repo's pinned actionlint, run in the caller's checkout so it reads
+      # the caller's .github/actionlint.yaml (if any).
+      - run: |
+          go -C "$CI_DIR" build -o "$RUNNER_TEMP/actionlint" github.com/rhysd/actionlint/cmd/actionlint
+          "$RUNNER_TEMP/actionlint"
+      # zizmor from PyPI, pinned by hash. The token has no permissions; it
+      # only lifts the API rate limit for the online audits.
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install -q --only-binary :all: --require-hashes -r "$CI_DIR/requirements/zizmor.txt"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/zizmor/bin/zizmor" --no-progress --format github .github'

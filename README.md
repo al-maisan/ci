@@ -3,6 +3,46 @@
 Shared GitHub Actions workflow that keeps the Go repos of al-maisan patched
 (gmt-mail, node-tracker, newsagent).
 
+Two reusable workflows: `go-ci.yml` (build and test) and `go-deps.yml`
+(dependency checks).
+
+`.github/workflows/go-ci.yml`:
+
+- `test`: the Go in `.go-version`, `go mod verify`, `go mod tidy -diff`,
+  golangci-lint when `golangci-lint: <version>` is given, then `make ci`. Each
+  repo's `ci` target holds its own checks (tests with `-race`), so `make ci`
+  locally runs what CI runs.
+- `workflows`: actionlint and zizmor (pinned by hash in
+  `requirements/zizmor.txt`) on the repo's `.github`.
+
+Inputs: `go-version-file`, `golangci-lint`, `fetch-depth` (0 for tags),
+`target`.
+
+Rules for both workflows: pinned runner image (`ubuntu-26.04`), a token
+without permissions, actions pinned by commit, a timeout on every job,
+credentials never left in the checkout. The Go cache is saved only by a push
+to the default branch, so a pull request cannot plant build results for main.
+Secrets reach only the two Telegram jobs, which run no code of the caller.
+
+```yaml
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions: {}
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  ci:
+    uses: al-maisan/ci/.github/workflows/go-ci.yml@<commit sha> # pin a commit
+    with:
+      golangci-lint: v2.16.0
+```
+
+Required checks: `ci / test`, `ci / workflows`.
+
 `.github/workflows/go-deps.yml` runs:
 
 | Job | What fails it | When |
@@ -25,8 +65,7 @@ on:
     - cron: "17 */6 * * *"
     - cron: "41 7 * * 1" # weekly heartbeat
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 jobs:
   deps:
     uses: al-maisan/ci/.github/workflows/go-deps.yml@<commit sha> # pin a commit
@@ -64,7 +103,8 @@ Without the secrets the checks still run; `notify` and `pr-opened` only warn.
    - `vuln`: bump the module (or Go) that has the fix.
    - `go-patch`: bump `.go-version` (anarchy: the toolchain line in go.mod) in a PR.
    - `distro-go`: see below.
-4. Release, then deploy (newsagent: install on the host).
+4. Release, then deploy (newsagent: install on the host). `make ppa` runs on
+   the Ubuntu host shb only.
 5. No Monday "OK" message from a repo: its schedule may be off (GitHub turns
    it off after 60 days without activity); re-enable it under Actions.
 
@@ -89,8 +129,8 @@ Response times:
 ## Develop
 
 ```sh
-for t in scripts/*_test.sh; do $t || exit 1; done; shellcheck scripts/*.sh; go tool actionlint
+make ci
 ```
 
-CI also runs `go-deps.yml` on this repo itself (job `self`). After a change is
+CI runs `go-ci.yml` and `go-deps.yml` on this repo itself. After a change is
 merged, bump the pinned sha in the callers' `deps.yml`.

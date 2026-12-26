@@ -9,6 +9,9 @@
 #             a weekly "OK" when the caller sets heartbeat
 #   pr-opened Telegram message when Dependabot opens a pull request
 # Scripts come from this repo at the commit the caller pinned.
+# Rules: pinned runner image, a token without permissions, actions pinned by
+# commit, no Go cache; the Telegram secrets reach only notify and pr-opened,
+# which run no code of the calling repo.
 name: go-deps
 
 on:
@@ -32,15 +35,16 @@ on:
       TELEGRAM_CHAT_ID:
         required: false
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   CI_DIR: .al-maisan-ci
 
 jobs:
   vuln:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions: {}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,11 +58,14 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
+          cache: false
       - run: go -C "$CI_DIR" tool govulncheck -C "$GITHUB_WORKSPACE" ./...
 
   go-patch:
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,7 +83,9 @@ jobs:
   distro-go:
     if: inputs.distro-images != '[]'
     name: distro-go (${{ matrix.image }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions: {}
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +117,9 @@ jobs:
     if: >-
       always() && github.event_name != 'pull_request' &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || inputs.heartbeat)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,7 +145,9 @@ jobs:
     if: >-
       github.event_name == 'pull_request' && github.event.action == 'opened' &&
       github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
