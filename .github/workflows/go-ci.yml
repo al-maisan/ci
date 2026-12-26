@@ -1,0 +1,49 @@
+# CI for a Go repo, called from the repo's ci.yml: checkout, the Go in
+# go-version-file, golangci-lint when a version is given, then `make <target>`.
+# The repo's Makefile holds the repo-specific checks, so `make ci` locally runs
+# what CI runs.
+name: go-ci
+
+on:
+  workflow_call:
+    inputs:
+      go-version-file:
+        description: File with the release Go version (MAJOR.MINOR.PATCH), or a go.mod with a toolchain line
+        type: string
+        default: .go-version
+      golangci-lint:
+        description: golangci-lint version to install (e.g. v2.16.0); empty installs none
+        type: string
+        default: ""
+      fetch-depth:
+        description: Commits to fetch; 0 fetches all history and tags
+        type: number
+        default: 1
+      target:
+        description: Make target to run
+        type: string
+        default: ci
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+      - if: inputs.golangci-lint != ''
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ inputs.golangci-lint }}
+          install-only: true
+      - env:
+          TARGET: ${{ inputs.target }}
+        run: make "$TARGET"

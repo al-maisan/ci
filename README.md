@@ -3,6 +3,35 @@
 Shared GitHub Actions workflow that keeps the Go repos of al-maisan patched
 (gmt-mail, node-tracker, newsagent).
 
+Two reusable workflows: `go-ci.yml` (build and test) and `go-deps.yml`
+(dependency checks).
+
+`.github/workflows/go-ci.yml`: checkout, the Go in `.go-version`,
+golangci-lint when `golangci-lint: <version>` is given, then `make ci`. Each
+repo's `ci` target holds its own checks, so `make ci` locally runs what CI
+runs. Inputs: `go-version-file`, `golangci-lint`, `fetch-depth` (0 for tags),
+`target`.
+
+```yaml
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  ci:
+    uses: al-maisan/ci/.github/workflows/go-ci.yml@<commit sha> # pin a commit
+    with:
+      golangci-lint: v2.16.0
+```
+
+The required check is `ci / test`.
+
 `.github/workflows/go-deps.yml` runs:
 
 | Job | What fails it | When |
@@ -89,8 +118,8 @@ Response times:
 ## Develop
 
 ```sh
-for t in scripts/*_test.sh; do $t || exit 1; done; shellcheck scripts/*.sh; go tool actionlint
+make ci
 ```
 
-CI also runs `go-deps.yml` on this repo itself (job `self`). After a change is
+CI runs `go-ci.yml` and `go-deps.yml` on this repo itself. After a change is
 merged, bump the pinned sha in the callers' `deps.yml`.
