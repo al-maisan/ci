@@ -172,16 +172,20 @@ Dependabot pull requests reach the daily digest.
 
 Runs here every day at 07:05 UTC (and by hand: `gh workflow run digest.yml
 -R al-maisan/ci`). [`scripts/digest.sh`](scripts/digest.sh) reads each repo in
-[`digest-repos.txt`](digest-repos.txt) and lists, for the last 24 hours:
+[`digest-repos.txt`](digest-repos.txt) and lists, for the last 26 hours (the
+schedule may start late; an item can show on two days):
 
+- a warning when the repo had no scheduled run: GitHub turns off the
+  schedules of a public repo after 60 days without activity;
 - failed, cancelled or timed-out workflow runs on the default branch (not
-  pull request runs), one line per workflow with the count and the last run;
-  Dependabot's own update runs count as one workflow, "Dependabot updates";
-- Dependabot pull requests opened, at most 10 per repo.
+  pull request runs), one line per workflow file with the count and the last
+  run; GitHub's own Dependabot and CodeQL runs are named by kind;
+- Dependabot pull requests opened and still open, newest first, at most 10
+  per repo.
 
 It sends one message, and none when there is nothing to report, except a
 short "all quiet" on Mondays, so a digest that stopped working shows within
-a week. A long digest is cut at whole lines below Telegram's 4096 characters.
+a week, and a "digest failed" message when the job fails. A long digest is cut at whole lines below Telegram's 4096 characters.
 The repos are public, so the job's own token reads them (`actions: read`);
 `ci.yml` runs the script on every pull request, without sending, to show
 that. Open Dependabot alerts are not listed: reading them needs a token

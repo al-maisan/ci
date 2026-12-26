@@ -9,7 +9,7 @@ check() { # check <name> <want> <got>
 }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-# The stub logs its arguments and prints $tmp/<owner>_<name>.<repo|search|runs>.
+# The stub logs its arguments and prints $tmp/<owner>_<name>.<repo|search|runs|sched>.
 mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -18,7 +18,8 @@ printf '%s\n' "$a" >>"$STUB_DIR/log"
 [[ ${STUB_FAIL:-} != "$a" ]] || exit 1
 case "$a" in
 "api -X GET search/issues "*repo:*) r=${a#*repo:} r=${r%% *} kind=search ;;
-"api -X GET repos/"*"/actions/runs "*) r=${a#*repos/} r=${r%%/actions*} kind=runs ;;
+"api -X GET repos/"*"/actions/runs -f event=schedule "*) r=${a#*repos/} r=${r%%/actions*} kind=sched ;;
+"api --paginate -X GET repos/"*"/actions/runs "*) r=${a#*repos/} r=${r%%/actions*} kind=runs ;;
 "api repos/"*) r=${a#api repos/} kind=repo ;;
 *) echo "stub gh: unexpected $a" >&2; exit 2 ;;
 esac
@@ -36,6 +37,7 @@ quiet() { # quiet <repo>: no pull requests, no runs
 	echo '{"default_branch":"main"}' >"$tmp/${1/\//_}.repo"
 	echo '{"total_count":0,"items":[]}' >"$tmp/${1/\//_}.search"
 	echo '{"workflow_runs":[]}' >"$tmp/${1/\//_}.runs"
+	echo '{"total_count":4}' >"$tmp/${1/\//_}.sched"
 }
 
 export DIGEST_REPOS="o/a o/b"
@@ -45,32 +47,41 @@ quiet o/a
 quiet o/b
 check "nothing to report: no output" "0 " "$(dg $tue)"
 check "nothing on a Monday: sign of life" "0 📋 Daily digest: all quiet (weekly sign of life)" "$(dg $mon)"
-check "searches the last 24h" "1" "$(grep -c 'search/issues -f q=repo:o/a is:pr author:app/dependabot created:>=2025-12-29T00:00:00Z' "$tmp/log")"
-check "runs of the default branch" "1" "$(grep -c 'repos/o/b/actions/runs -f branch=main -f created=>=2025-12-29T00:00:00Z' "$tmp/log")"
+check "open PRs of the last 26h, newest first" "1" "$(grep -c 'search/issues -f q=repo:o/a is:pr is:open author:app/dependabot created:>=2025-12-28T22:00:00Z -f sort=created -f order=desc' "$tmp/log")"
+check "scheduled runs of the last 26h" "1" "$(grep -c 'repos/o/b/actions/runs -f event=schedule -f created=>=2025-12-28T22:00:00Z -f per_page=1' "$tmp/log")"
+check "all pages of default branch runs" "1" "$(grep -c 'api --paginate -X GET repos/o/b/actions/runs -f branch=main -f created=>=2025-12-28T22:00:00Z' "$tmp/log")"
 
 cat >"$tmp/o_b.search" <<'EOF'
 {"total_count":12,"items":[{"title":"bump x","html_url":"https://g/o/b/pull/7"},{"title":"bump ü ✓","html_url":"https://g/o/b/pull/8"}]}
 EOF
+# Two pages, as gh --paginate prints them.
 cat >"$tmp/o_b.runs" <<'EOF'
 {"workflow_runs":[
-{"name":"deps","event":"schedule","conclusion":"failure","created_at":"2025-12-29T06:17:00Z","html_url":"https://g/r/1"},
-{"name":"deps","event":"schedule","conclusion":"failure","created_at":"2025-12-29T12:17:00Z","html_url":"https://g/r/2"},
-{"name":"deps","event":"schedule","conclusion":"success","created_at":"2025-12-29T18:17:00Z","html_url":"https://g/r/3"},
-{"name":"ci","event":"push","conclusion":"cancelled","created_at":"2025-12-29T09:00:00Z","html_url":"https://g/r/4"},
-{"name":"ci","event":"pull_request","conclusion":"failure","created_at":"2025-12-29T09:00:00Z","html_url":"https://g/r/5"},
-{"name":"ci","event":"push","conclusion":null,"created_at":"2025-12-29T23:00:00Z","html_url":"https://g/r/6"},
-{"name":"npm_and_yarn in /dws for qs - Update #1","event":"dynamic","conclusion":"failure","created_at":"2025-12-29T01:00:00Z","html_url":"https://g/r/7"},
-{"name":"go_modules in /. - Update #2","event":"dynamic","conclusion":"failure","created_at":"2025-12-29T02:00:00Z","html_url":"https://g/r/8"},
-{"name":"CodeQL","event":"dynamic","conclusion":"timed_out","created_at":"2025-12-29T03:00:00Z","html_url":"https://g/r/9"}
+{"name":"deps","path":".github/workflows/deps.yml","event":"schedule","conclusion":"failure","created_at":"2025-12-29T06:17:00Z","html_url":"https://g/r/1"},
+{"name":"deps","path":".github/workflows/deps.yml","event":"schedule","conclusion":"success","created_at":"2025-12-29T18:17:00Z","html_url":"https://g/r/3"},
+{"name":"ci","path":".github/workflows/ci.yml","event":"push","conclusion":"cancelled","created_at":"2025-12-29T09:00:00Z","html_url":"https://g/r/4"},
+{"name":"ci","path":".github/workflows/ci.yml","event":"pull_request","conclusion":"failure","created_at":"2025-12-29T09:00:00Z","html_url":"https://g/r/5"},
+{"name":"ci","path":".github/workflows/ci.yml","event":"push","conclusion":null,"created_at":"2025-12-29T23:00:00Z","html_url":"https://g/r/6"}
+]}
+{"workflow_runs":[
+{"name":"deps","path":".github/workflows/deps.yml","event":"schedule","conclusion":"failure","created_at":"2025-12-29T12:17:00Z","html_url":"https://g/r/2"},
+{"name":"npm_and_yarn in /dws for qs - Update #1","path":"dynamic/dependabot/dependabot-updates","event":"dynamic","conclusion":"failure","created_at":"2025-12-29T01:00:00Z","html_url":"https://g/r/7"},
+{"name":"go_modules in /. - Update #2","path":"dynamic/dependabot/dependabot-updates","event":"dynamic","conclusion":"failure","created_at":"2025-12-29T02:00:00Z","html_url":"https://g/r/8"},
+{"name":"Graph Update in /. - Update #3","path":"dynamic/dependabot/update-graph","event":"dynamic","conclusion":"failure","created_at":"2025-12-29T02:30:00Z","html_url":"https://g/r/10"},
+{"name":"Analyze (go)","path":"dynamic/github-code-scanning/codeql","event":"dynamic","conclusion":"timed_out","created_at":"2025-12-29T03:00:00Z","html_url":"https://g/r/9"},
+{"name":"CodeQL","path":"dynamic/github-code-scanning/codeql","event":"dynamic","conclusion":"failure","created_at":"2025-12-29T02:00:00Z","html_url":"https://g/r/11"},
+{"name":"x","path":"dynamic/other/thing","event":"dynamic","conclusion":"startup_failure","created_at":"2025-12-29T04:00:00Z","html_url":"https://g/r/12"}
 ]}
 EOF
-check "report" "0 📋 Daily digest (last 24h)
+check "report" "0 📋 Daily digest (last 26h)
 
 o/b
-  ❌ CodeQL: 1 failed, last https://g/r/9
-  ❌ Dependabot updates: 2 failed, last https://g/r/8
   ❌ ci: 1 failed, last https://g/r/4
   ❌ deps: 2 failed, last https://g/r/2
+  ❌ Dependabot updates: 2 failed, last https://g/r/8
+  ❌ Dependabot graph update: 1 failed, last https://g/r/10
+  ❌ CodeQL: 2 failed, last https://g/r/9
+  ❌ dynamic/other/thing: 1 failed, last https://g/r/12
   🔄 bump x https://g/o/b/pull/7
   🔄 bump ü ✓ https://g/o/b/pull/8
   … 2 more" "$(dg $tue)"
@@ -83,7 +94,14 @@ check "long digest: marked as cut" "… cut, more on GitHub" "$(tail -n1 <<<"$ou
 check "long digest: whole lines only" "0" "$(grep -cv -e '^$' -e '^📋' -e '^o/a$' -e "^  🔄 bump é* https://g/p$" -e '^… cut' <<<"$out")"
 
 quiet o/a
-check "gh fails: digest fails" "1 digest: o/a: cannot read workflow runs" "$(STUB_FAIL='api -X GET repos/o/a/actions/runs -f branch=main -f created=>=2025-12-29T00:00:00Z -f per_page=100' dg $tue)"
+echo '{"total_count":0}' >"$tmp/o_a.sched"
+check "no scheduled run: warning" "0 📋 Daily digest (last 26h)
+
+o/a
+  ⚠️ no scheduled run in 26h: schedule off? Actions tab, \"Enable workflow\"" "$(dg $mon)"
+check "scheduled runs unreadable: digest fails" "1 digest: o/a: cannot read scheduled runs" "$(STUB_FAIL='api -X GET repos/o/a/actions/runs -f event=schedule -f created=>=2025-12-28T22:00:00Z -f per_page=1' dg $tue)"
+quiet o/a
+check "gh fails: digest fails" "1 digest: o/a: cannot read workflow runs" "$(STUB_FAIL='api --paginate -X GET repos/o/a/actions/runs -f branch=main -f created=>=2025-12-28T22:00:00Z -f per_page=100' dg $tue)"
 check "bad repo name" "1 digest: bad repo name: o/a;x" "$(DIGEST_REPOS='o/a;x' dg $tue)"
 check "bad DIGEST_NOW" "1 digest: DIGEST_NOW is not epoch seconds" "$(dg 12x)"
 unset DIGEST_REPOS
