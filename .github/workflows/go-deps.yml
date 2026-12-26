@@ -1,0 +1,150 @@
+# Dependency checks for a Go repo, called from the repo's deps.yml:
+#   vuln      govulncheck with the release toolchain (.go-version), so the
+#             stdlib is checked too
+#   go-patch  a newer Go patch release of the .go-version minor is out
+#             (not on pull requests)
+#   distro-go build and vet with each distro's own Go (GOTOOLCHAIN=local), so
+#             a go.mod that needs a newer Go than a packaging target has fails
+#   notify    Telegram message when a check fails (not on pull requests), and
+#             a weekly "OK" when the caller sets heartbeat
+#   pr-opened Telegram message when Dependabot opens a pull request
+# Scripts come from this repo at the commit the caller pinned.
+name: go-deps
+
+on:
+  workflow_call:
+    inputs:
+      distro-images:
+        description: 'JSON list of ubuntu:*, debian:* or fedora:* images, e.g. ["ubuntu:26.04", "fedora:44"]; [] skips distro-go'
+        type: string
+        default: "[]"
+      go-version-file:
+        description: File with the release Go version (MAJOR.MINOR.PATCH)
+        type: string
+        default: .go-version
+      heartbeat:
+        description: Send an "OK" message when all checks pass
+        type: boolean
+        default: false
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: false
+      TELEGRAM_CHAT_ID:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CI_DIR: .al-maisan-ci
+
+jobs:
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ${{ env.CI_DIR }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+      - run: go -C "$CI_DIR" tool govulncheck -C "$GITHUB_WORKSPACE" ./...
+
+  go-patch:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ${{ env.CI_DIR }}
+          persist-credentials: false
+      - env:
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+        run: '"$CI_DIR/scripts/go-version-check.sh"'
+
+  distro-go:
+    if: inputs.distro-images != '[]'
+    name: distro-go (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(inputs.distro-images) }}
+    container: ${{ matrix.image }}
+    env:
+      GOTOOLCHAIN: local
+      # The checkout belongs to another uid than the container's root.
+      GOFLAGS: -buildvcs=false
+    steps:
+      - name: Install the distro's Go
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          case "$IMAGE" in
+            ubuntu:*|debian:*)
+              apt-get update -q
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends golang-any ca-certificates git ;;
+            fedora:*) dnf -y -q install golang git ;;
+            *) echo "distro-go: unsupported image $IMAGE" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: go version && go build ./... && go vet ./...
+
+  notify:
+    needs: [vuln, go-patch, distro-go]
+    if: >-
+      always() && github.event_name != 'pull_request' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || inputs.heartbeat)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ${{ env.CI_DIR }}
+          persist-credentials: false
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: "vuln: ${{ needs.vuln.result }}, go-patch: ${{ needs.go-patch.result }}, distro-go: ${{ needs.distro-go.result }}"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$FAILED" = true ]; then
+            text="❌ $GITHUB_REPOSITORY: dependency checks failed ($RESULTS) $RUN"
+          else
+            text="✅ $GITHUB_REPOSITORY: weekly dependency checks OK $RUN"
+          fi
+          "$CI_DIR/scripts/telegram-send.sh" "$text"
+
+  pr-opened:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'opened' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ${{ env.CI_DIR }}
+          persist-credentials: false
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+        run: '"$CI_DIR/scripts/telegram-send.sh" "🔄 $GITHUB_REPOSITORY: Dependabot PR: $TITLE $URL"'

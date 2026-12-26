@@ -1,0 +1,7 @@
+# actionlint v1.7.12 does not know job.workflow_repository / job.workflow_sha
+# yet; GitHub documents both (contexts reference, "job context"), and the
+# self-test in ci.yml uses them.
+paths:
+  .github/workflows/go-deps.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined'
