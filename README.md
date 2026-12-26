@@ -240,7 +240,9 @@ Rules for both workflows (as of `v1.2.0`):
 - **No cache planting.** The Go cache is saved only by a push to the default
   branch, so a pull request cannot plant build results for main.
   golangci-lint-action's own cache is off (`skip-cache: true`). `go-deps.yml`
-  uses no Go cache.
+  uses no Go cache. The key is `go-<os>-<go version>-<hash of all
+  go.mod/go.sum>`, so a Go bump starts a new cache; a repo's own job may
+  restore the same key read-only (dws `dbtest`).
 - **Secrets stay away from the caller's code.** Secrets reach only the two
   Telegram jobs, which run no code of the caller. `go-ci.yml` takes no
   secrets.
