@@ -4,13 +4,18 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     assignees: [al-maisan]
-    cooldown: { default-days: 5 }
+    cooldown: { default-days: 7 }
     groups:
       tools: { patterns: ["*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
     assignees: [al-maisan]
-    cooldown: { default-days: 5 }
+    cooldown: { default-days: 7 }
     groups:
       actions: { patterns: ["*"] }
+  - package-ecosystem: pip
+    directory: /requirements
+    schedule: { interval: weekly, day: monday }
+    assignees: [al-maisan]
+    cooldown: { default-days: 7 }
