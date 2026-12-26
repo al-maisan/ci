@@ -5,8 +5,10 @@
 #             (not on pull requests)
 #   distro-go build and vet with each distro's own Go (GOTOOLCHAIN=local), so
 #             a go.mod that needs a newer Go than a packaging target has fails
-#   notify    Telegram message when a check fails (default branch only, not
-#             on pull requests), and a weekly "OK" when the caller sets heartbeat
+#   notify    Telegram message when a check fails (schedule, or another run on
+#             the default branch; not on pull requests), and a weekly "OK"
+#             when the caller sets heartbeat. Schedules always run on the
+#             default branch; their payload need not carry the repository.
 #   pr-opened Telegram message when Dependabot opens a pull request
 # Scripts come from this repo at the commit the caller pinned.
 # Rules: pinned runner image, a token without permissions, actions pinned by
@@ -122,7 +124,8 @@ jobs:
     needs: [vuln, go-patch, distro-go]
     if: >-
       always() && github.event_name != 'pull_request' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'schedule' ||
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || inputs.heartbeat)
     runs-on: ubuntu-26.04
     timeout-minutes: 5
