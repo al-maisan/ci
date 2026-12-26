@@ -1,28 +1,99 @@
 # ci
 
-Shared GitHub Actions workflow that keeps the Go repos of al-maisan patched
+[![ci](https://github.com/al-maisan/ci/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/al-maisan/ci/actions/workflows/ci.yml)
+[![latest tag](https://img.shields.io/github/v/tag/al-maisan/ci?sort=semver)](https://github.com/al-maisan/ci/tags)
+[![licence: GPL-3.0](https://img.shields.io/github/license/al-maisan/ci)](LICENSE)
+
+Shared, hardened GitHub Actions workflows for the Go repos of al-maisan
 (gmt-mail, node-tracker, newsagent).
 
-Two reusable workflows: `go-ci.yml` (build and test) and `go-deps.yml`
-(dependency checks).
+A Go repo calls two reusable workflows from here instead of copying CI steps:
+one builds and tests it, the other keeps it patched (vulnerable code, Go patch
+releases, distro Go versions, Telegram alerts). The security rules (no token
+permissions, pinned actions, pinned runner image) live in one place.
 
-`.github/workflows/go-ci.yml`:
+| Workflow | What it does | Called from |
+|---|---|---|
+| [`go-ci.yml`](.github/workflows/go-ci.yml) | build and test: `go mod verify`, `go mod tidy -diff`, `make ci`; lints the repo's workflows | the repo's `ci.yml` |
+| [`go-deps.yml`](.github/workflows/go-deps.yml) | dependency checks: `govulncheck`, new Go patch release, build with each distro's Go; Telegram messages | the repo's `deps.yml` |
 
-- `test`: the Go in `.go-version`, `go mod verify`, `go mod tidy -diff`,
-  golangci-lint when `golangci-lint: <version>` is given, then `make ci`. Each
-  repo's `ci` target holds its own checks (tests with `-race`), so `make ci`
-  locally runs what CI runs.
-- `workflows`: actionlint and zizmor (pinned by hash in
-  `requirements/zizmor.txt`) on the repo's `.github`.
+Contents: [Quick start](#quick-start) ·
+[go-ci.yml](#go-ciyml) · [go-deps.yml](#go-depsyml) ·
+[Versions and pinning](#versions-and-pinning) · [Security](#security) ·
+[Process](#process) · [Develop](#develop) · [Licence](#licence)
 
-Inputs: `go-version-file`, `golangci-lint`, `fetch-depth` (0 for tags),
-`target`.
+## Quick start
 
-Rules for both workflows: pinned runner image (`ubuntu-26.04`), a token
-without permissions, actions pinned by commit, a timeout on every job,
-credentials never left in the checkout. The Go cache is saved only by a push
-to the default branch, so a pull request cannot plant build results for main.
-Secrets reach only the two Telegram jobs, which run no code of the caller.
+The calling repo needs:
+
+- to be public: every job runs with a token without permissions, which cannot
+  check out a private repo (granting `contents: read` in the caller does not
+  help, the job's own `permissions: {}` wins);
+- a `.go-version` file with the Go that releases are built with
+  (`MAJOR.MINOR.PATCH`, e.g. `1.26.12`), or `go-version-file: go.mod` when
+  go.mod has a `toolchain` line;
+- a `Makefile` with a `ci` target (for `go-ci.yml`).
+
+Then add the two files below ([ci.yml](#go-ciyml), [deps.yml](#go-depsyml))
+to `.github/workflows/`, with the commit of the newest
+[tag](https://github.com/al-maisan/ci/tags) after the `@`.
+
+What a run looks like (this repo calls both workflows on itself; the caller's
+job ids here are `ci`, `self` and `self-no-distro`; the last one calls
+`go-deps.yml` without `distro-images`, so its `distro-go` is skipped):
+
+```console
+$ gh run view 51965559316 -R al-maisan/ci
+✓ main ci · 51965559316
+
+JOBS
+✓ ci / workflows in 20s (ID 160668383800)
+✓ ci / test in 9s (ID 160668384098)
+✓ self-no-distro / vuln in 23s (ID 160668384116)
+✓ self / go-patch in 6s (ID 160668384125)
+✓ self / vuln in 29s (ID 160668384172)
+✓ self-no-distro / go-patch in 7s (ID 160668384179)
+✓ self / distro-go (fedora:44) in 41s (ID 160668384215)
+✓ self / distro-go (ubuntu:26.04) in 32s (ID 160668384429)
+- self / pr-opened (ID 160668385557)
+- self-no-distro / pr-opened (ID 160668385608)
+- self-no-distro / distro-go (${{ matrix.image }}) (ID 160668385916)
+- self-no-distro / notify in 0s (ID 160668620358)
+- self / notify in 0s (ID 160668701692)
+```
+
+## go-ci.yml
+
+Build and test. In the tags since `v1.1.0`.
+
+| Job | What it runs | Timeout |
+|---|---|---|
+| `test` | the Go in `go-version-file`, `go mod verify`, `go mod tidy -diff`, installs golangci-lint when `golangci-lint: <version>` is given, then `make <target>` | 30 min |
+| `workflows` | actionlint and zizmor (pinned by hash in `requirements/zizmor.txt`) on the repo's `.github` | 10 min |
+
+Each repo's `ci` target holds its own checks (tests with `-race`), so
+`make ci` locally runs what CI runs. The workflow only installs golangci-lint;
+the Makefile runs it.
+
+`workflows` builds the actionlint that this repo's `go.mod` pins and runs it
+in the caller's checkout, so it reads the caller's `.github/actionlint.yaml`
+(if any).
+
+### Inputs
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `go-version-file` | string | `.go-version` | File with the release Go version (`MAJOR.MINOR.PATCH`), or a go.mod with a `toolchain` line |
+| `golangci-lint` | string | `""` | golangci-lint version to install (e.g. `v2.16.0`); empty installs none |
+| `fetch-depth` | number | `1` | Commits to fetch; `0` fetches all history and tags |
+| `target` | string | `ci` | Make target to run |
+
+Secrets: none. Permissions: none (`permissions: {}` on the workflow and on
+every job).
+
+### Use
+
+`.github/workflows/ci.yml` in the calling repo:
 
 ```yaml
 name: ci
@@ -36,24 +107,56 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: al-maisan/ci/.github/workflows/go-ci.yml@<commit sha> # pin a commit
+    uses: al-maisan/ci/.github/workflows/go-ci.yml@cd4474745f94090503c2d68a5a31d266b5140fd8 # v1.2.0
     with:
       golangci-lint: v2.16.0
 ```
 
-Required checks: `ci / test`, `ci / workflows`.
+Required checks: `ci / test`, `ci / workflows` (`<caller's job id> / <job>`).
 
-`.github/workflows/go-deps.yml` runs:
+## go-deps.yml
 
-| Job | What fails it | When |
+Dependency checks. In the tags since `v1.0.0`.
+
+| Job | What fails it | When | Timeout |
+|---|---|---|---|
+| `vuln` | `govulncheck` finds vulnerable code the repo calls, stdlib included (runs with the Go in `go-version-file`, default `.go-version`) | always | 15 min |
+| `go-patch` | a newer Go patch release of the minor in `go-version-file` (default `.go-version`; for a go.mod, its `toolchain` line) is out, or that minor is no longer supported | not on pull requests | 5 min |
+| `distro-go (<image>)` | the repo does not build or vet with a distro's own Go (`GOTOOLCHAIN=local`), e.g. go.mod needs Go 1.26.10 but Ubuntu ships 1.26.8 | when `distro-images` is set | 20 min |
+| `notify` | sends a Telegram message when a check failed or was cancelled, or a weekly "OK" (`heartbeat`) | not on pull requests | 5 min |
+| `pr-opened` | sends a Telegram message when Dependabot opens a pull request | pull requests | 5 min |
+
+`govulncheck` is the version this repo's `go.mod` pins. `go-patch` reads the
+release list from `https://go.dev/dl/?mode=json`. `distro-go` installs
+`golang-any` (Ubuntu, Debian) or `golang` (Fedora) in the image and runs
+`go build ./... && go vet ./...`.
+
+### Inputs
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `distro-images` | string | `"[]"` | JSON list of `ubuntu:*`, `debian:*` or `fedora:*` images, e.g. `["ubuntu:26.04", "fedora:44"]`; `[]` (an empty list) skips `distro-go` |
+| `go-version-file` | string | `.go-version` | File with the release Go version (`MAJOR.MINOR.PATCH`), or a go.mod with a `toolchain` line |
+| `heartbeat` | boolean | `false` | Send an "OK" message when all checks pass |
+
+`distro-images` must list the real packaging targets. Any other image name
+fails `distro-go`.
+
+### Secrets
+
+| Secret | Required | Meaning |
 |---|---|---|
-| `vuln` | `govulncheck` finds vulnerable code the repo calls, stdlib included (runs with the Go in `.go-version`) | always |
-| `go-patch` | a newer Go patch release of the `.go-version` minor is out | not on pull requests |
-| `distro-go (<image>)` | the repo does not build or vet with a distro's own Go (`GOTOOLCHAIN=local`), e.g. go.mod needs Go 1.26.10 but Ubuntu ships 1.26.8 | when `distro-images` is set |
-| `notify` | sends a Telegram message when a check failed, or a weekly "OK" (`heartbeat`) | not on pull requests |
-| `pr-opened` | sends a Telegram message when Dependabot opens a pull request | pull requests |
+| `TELEGRAM_BOT_TOKEN` | no | token of the Telegram bot that sends the messages |
+| `TELEGRAM_CHAT_ID` | no | numeric id of the chat that gets them |
 
-## Use
+The workflow does not require the secrets, and the checks run without them.
+But `notify` and `pr-opened` fail when they have to send a message and a
+secret is missing, so a missing secret cannot hide an alert (`v1.0.0` and
+`v1.1.0` only warn).
+
+Permissions: none (`permissions: {}` on the workflow and on every job).
+
+### Use
 
 `.github/workflows/deps.yml` in the calling repo:
 
@@ -68,7 +171,7 @@ on:
 permissions: {}
 jobs:
   deps:
-    uses: al-maisan/ci/.github/workflows/go-deps.yml@<commit sha> # pin a commit
+    uses: al-maisan/ci/.github/workflows/go-deps.yml@cd4474745f94090503c2d68a5a31d266b5140fd8 # v1.2.0
     with:
       distro-images: '["ubuntu:26.04", "fedora:44", "fedora:45"]'
       heartbeat: ${{ github.event.schedule == '41 7 * * 1' }}
@@ -77,19 +180,76 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 ```
 
-The repo needs a `.go-version` file (`MAJOR.MINOR.PATCH`, the Go that releases
-are built with), or `go-version-file: go.mod` when go.mod has a `toolchain` line. `distro-images` must list the real packaging targets; `[]`
-skips `distro-go`.
-
-Secrets, typed at the prompt (never on the command line). Dependabot runs only
-see Dependabot secrets, so set both kinds:
+Set the secrets, typed at the prompt (never on the command line). Dependabot
+runs only see Dependabot secrets, so set both kinds:
 
 ```sh
 for app in actions dependabot; do for s in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do gh secret set $s --app $app -R al-maisan/<repo>; done; done
 ```
 
-Without the secrets the checks still run, but `notify` and `pr-opened` fail, so
-a missing secret cannot hide an alert.
+## Versions and pinning
+
+- Releases are signed tags `vMAJOR.MINOR.PATCH` on `main`
+  ([list](https://github.com/al-maisan/ci/tags)).
+- Pin the full commit sha of a tag, with the tag in a comment:
+  `@cd4474745f94090503c2d68a5a31d266b5140fd8 # v1.2.0`. A tag or branch name
+  can be moved to other code later; a commit sha cannot.
+- The tools come from the same commit: the workflow checks out this repo at
+  the pinned sha and takes its scripts, actionlint, govulncheck and zizmor
+  from there. One pin fixes all of them (from `v1.2.0` on; see the table).
+- To get the sha of a tag:
+
+  ```sh
+  git ls-remote https://github.com/al-maisan/ci.git 'refs/tags/v1.2.0^{}'
+  ```
+
+| Tag | Commit | Has |
+|---|---|---|
+| `v1.2.0` | `cd4474745f94090503c2d68a5a31d266b5140fd8` | `go-ci.yml`, `go-deps.yml`; use this one |
+| `v1.1.0` | `5bf518b2da1111f9d8eb97c69b8162c50527c5c9` | `go-ci.yml`, `go-deps.yml`; do not use, see below |
+| `v1.0.0` | `9c30ca4e07e5a2907f0a287617ba4294794a7c4a` | `go-deps.yml`, before the hardening; do not use |
+
+`v1.1.0` (and `v1.0.0`) build the tools without `GOWORK=off`: a pull request
+that adds a `go.work` at the caller's root can make `vuln` (and, in `v1.1.0`,
+`workflows`) build and run its own code instead of the pinned tool, and so
+pass falsely. In `v1.1.0` golangci-lint-action also saves its own cache on
+pull requests, and a missing Telegram secret only warns.
+
+`v1.0.0`'s `go-deps.yml` does not follow the [Security](#security) rules
+below: it runs on `ubuntu-latest`, has no timeouts, gives the token
+`contents: read`, sets no `permissions:` per job and leaves the setup-go cache
+on.
+
+## Security
+
+Rules for both workflows (as of `v1.2.0`):
+
+- **No token permissions.** `permissions: {}` on the workflow and on every
+  job. The examples set it in the caller too.
+- **Actions pinned by commit**, with the version in a comment. Dependabot
+  bumps them (`.github/dependabot.yml`).
+- **Pinned runner image** (`ubuntu-26.04`), not `ubuntu-latest`.
+- **A timeout on every job.**
+- **Credentials never left in the checkout** (`persist-credentials: false`).
+- **Pinned tools.** actionlint and govulncheck by this repo's `go.sum`, zizmor
+  by hash (`pip --require-hashes`). The two Go tools are built with
+  `GOWORK=off`, so a `go.work` in the caller's root cannot swap in other code.
+- **Not pinned by hash.** golangci-lint: the caller gives a version and the
+  action downloads it. The `distro-go` images are tags (`ubuntu:26.04`), not
+  digests, and their Go comes from the distro's package repos.
+- **No cache planting.** The Go cache is saved only by a push to the default
+  branch, so a pull request cannot plant build results for main.
+  golangci-lint-action's own cache is off (`skip-cache: true`). `go-deps.yml`
+  uses no Go cache.
+- **Secrets stay away from the caller's code.** Secrets reach only the two
+  Telegram jobs, which run no code of the caller. `go-ci.yml` takes no
+  secrets.
+- **The Telegram token never reaches a command line or the log.**
+  `scripts/telegram-send.sh` passes it to curl on stdin, and refuses a token
+  or chat id of the wrong format.
+
+`test` and `distro-go` run the caller's own code (`make`, `go build`), as any
+CI does; they get no secrets and a token without permissions.
 
 ## Process
 
@@ -133,11 +293,22 @@ Response times:
 make ci
 ```
 
-CI runs `go-ci.yml` and `go-deps.yml` on this repo itself.
+`make ci` needs Go (1.26 or newer) and `shellcheck`. It runs `gofmt`,
+`go vet`, `shellcheck`, actionlint, the Go tests and the script tests
+(`scripts/*_test.sh`).
 
-The `go` line of this repo's go.mod is a floor for every caller: the tools
-(govulncheck, actionlint) are built with the caller's `.go-version` Go and
-`GOTOOLCHAIN=local`. Keep it at or below the lowest `.go-version` of the
-callers (1.26.x); this repo's own `.go-version` is that lowest one, so CI here
-fails first when a tool bump needs a newer Go. After a change is
-merged, bump the pinned sha in the callers' `deps.yml`.
+CI runs `go-ci.yml` and `go-deps.yml` on this repo itself, so a change is
+tried before callers pin it. After a change is merged, bump the pinned sha in
+the callers' `ci.yml` and `deps.yml`.
+
+The `go` line of this repo's go.mod is a floor for every caller: govulncheck
+is built with the Go in the caller's `go-version-file` and `GOTOOLCHAIN=local`
+(setup-go sets it), so that Go must not be older than the `go` line.
+(actionlint is built with this repo's own `.go-version`.) Keep the `go` line
+at or below the lowest `.go-version` of the callers (1.26.x); this repo's own
+`.go-version` is that lowest one, so CI here fails first when a tool bump
+needs a newer Go.
+
+## Licence
+
+[GPL-3.0](LICENSE)
