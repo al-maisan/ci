@@ -19,7 +19,7 @@ on:
         type: string
         default: "[]"
       go-version-file:
-        description: File with the release Go version (MAJOR.MINOR.PATCH)
+        description: File with the release Go version (MAJOR.MINOR.PATCH), or a go.mod with a toolchain line
         type: string
         default: .go-version
       heartbeat:

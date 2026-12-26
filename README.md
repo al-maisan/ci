@@ -39,7 +39,7 @@ jobs:
 ```
 
 The repo needs a `.go-version` file (`MAJOR.MINOR.PATCH`, the Go that releases
-are built with). `distro-images` must list the real packaging targets; `[]`
+are built with), or `go-version-file: go.mod` when go.mod has a `toolchain` line. `distro-images` must list the real packaging targets; `[]`
 skips `distro-go`.
 
 Secrets, typed at the prompt (never on the command line). Dependabot runs only
