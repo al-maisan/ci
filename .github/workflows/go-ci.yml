@@ -64,6 +64,8 @@ jobs:
         with:
           version: ${{ inputs.golangci-lint }}
           install-only: true
+          # Its own cache would be saved by pull requests too.
+          skip-cache: true
       - env:
           TARGET: ${{ inputs.target }}
         run: make "$TARGET"
@@ -96,9 +98,10 @@ jobs:
           go-version-file: ${{ env.CI_DIR }}/.go-version
           cache: false
       # This repo's pinned actionlint, run in the caller's checkout so it reads
-      # the caller's .github/actionlint.yaml (if any).
+      # the caller's .github/actionlint.yaml (if any). GOWORK=off: a go.work in
+      # the caller's root must not reach this build (see go-deps.yml, vuln).
       - run: |
-          go -C "$CI_DIR" build -o "$RUNNER_TEMP/actionlint" github.com/rhysd/actionlint/cmd/actionlint
+          GOWORK=off go -C "$CI_DIR" build -o "$RUNNER_TEMP/actionlint" github.com/rhysd/actionlint/cmd/actionlint
           "$RUNNER_TEMP/actionlint"
       # zizmor from PyPI, pinned by hash. The token has no permissions; it
       # only lifts the API rate limit for the online audits.

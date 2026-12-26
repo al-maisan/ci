@@ -39,6 +39,7 @@ check "curl fails" "1 telegram-send: sending failed" "$(STUB_EXIT=22 ts hi)"
 check "bad token" "1 telegram-send: TELEGRAM_BOT_TOKEN has the wrong format" "$(TELEGRAM_BOT_TOKEN='x y' ts hi)"
 check "bad chat" "1 telegram-send: TELEGRAM_CHAT_ID is not a numeric chat id" "$(TELEGRAM_CHAT_ID='@me' ts hi)"
 rm -f "$tmp/args"
-check "no secrets: warn, exit 0" "0 ::warning::telegram-send: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set, no message sent" "$(TELEGRAM_BOT_TOKEN='' ts hi)"
+check "no token: fails" "1 telegram-send: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set (Actions and Dependabot secrets), no message sent" "$(TELEGRAM_BOT_TOKEN='' ts hi)"
+check "no chat: fails" "1 telegram-send: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set (Actions and Dependabot secrets), no message sent" "$(TELEGRAM_CHAT_ID='' ts hi)"
 check "no secrets: curl not run" "no" "$([[ -e $tmp/args ]] && echo yes || echo no)"
 exit $fail
