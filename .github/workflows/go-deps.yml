@@ -59,7 +59,12 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: false
-      - run: go -C "$CI_DIR" tool govulncheck -C "$GITHUB_WORKSPACE" ./...
+      # GOWORK=off: a go.work in the caller's root would otherwise reach the
+      # build of this repo's pinned govulncheck (its checkout is inside the
+      # caller's), so a pull request could swap in its own "govulncheck".
+      - run: |
+          GOWORK=off go -C "$CI_DIR" build -o "$RUNNER_TEMP/govulncheck" golang.org/x/vuln/cmd/govulncheck
+          "$RUNNER_TEMP/govulncheck" ./...
 
   go-patch:
     if: github.event_name != 'pull_request'
@@ -81,7 +86,7 @@ jobs:
         run: '"$CI_DIR/scripts/go-version-check.sh"'
 
   distro-go:
-    if: inputs.distro-images != '[]'
+    if: fromJSON(inputs.distro-images)[0] != null
     name: distro-go (${{ matrix.image }})
     runs-on: ubuntu-26.04
     timeout-minutes: 20

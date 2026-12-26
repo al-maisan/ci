@@ -88,7 +88,8 @@ see Dependabot secrets, so set both kinds:
 for app in actions dependabot; do for s in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do gh secret set $s --app $app -R al-maisan/<repo>; done; done
 ```
 
-Without the secrets the checks still run; `notify` and `pr-opened` only warn.
+Without the secrets the checks still run, but `notify` and `pr-opened` fail, so
+a missing secret cannot hide an alert.
 
 ## Process
 
@@ -132,5 +133,11 @@ Response times:
 make ci
 ```
 
-CI runs `go-ci.yml` and `go-deps.yml` on this repo itself. After a change is
+CI runs `go-ci.yml` and `go-deps.yml` on this repo itself.
+
+The `go` line of this repo's go.mod is a floor for every caller: the tools
+(govulncheck, actionlint) are built with the caller's `.go-version` Go and
+`GOTOOLCHAIN=local`. Keep it at or below the lowest `.go-version` of the
+callers (1.26.x); this repo's own `.go-version` is that lowest one, so CI here
+fails first when a tool bump needs a newer Go. After a change is
 merged, bump the pinned sha in the callers' `deps.yml`.
