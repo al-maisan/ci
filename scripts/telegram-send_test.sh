@@ -28,13 +28,13 @@ ts() { # ts <args...>; prints the exit code and the output
 export TELEGRAM_BOT_TOKEN=123:abc_DEF-9 TELEGRAM_CHAT_ID=-1001
 check "sent" "0 telegram-send: sent" "$(ts 'hi there')"
 check "url via stdin" 'url = "https://api.example/bot123:abc_DEF-9/sendMessage"' "$(<"$tmp/config")"
+check "config from stdin (-K -)" "-K -" "$(grep -x -A1 -- '-K' "$tmp/args" | paste -sd' ')"
 check "token not in args" "no" "$(grep -q 'abc_DEF' "$tmp/args" && echo yes || echo no)"
 check "text in args" "text=hi there" "$(grep '^text=' "$tmp/args")"
 check "chat in args" "chat_id=-1001" "$(grep '^chat_id=' "$tmp/args")"
 check "no text" "1 telegram-send: usage: telegram-send.sh <text>" "$(ts)"
-long=$(printf 'x%.0s' {1..5000})
-ts "$long" >/dev/null
-check "cut to 4096 (text= + 4096 + newline)" "4102" "$(grep '^text=' "$tmp/args" | wc -c | tr -d ' ')"
+ts 'Grüße – ✓' >/dev/null
+check "UTF-8 text unchanged" "text=Grüße – ✓" "$(grep '^text=' "$tmp/args")"
 check "curl fails" "1 telegram-send: sending failed" "$(STUB_EXIT=22 ts hi)"
 check "bad token" "1 telegram-send: TELEGRAM_BOT_TOKEN has the wrong format" "$(TELEGRAM_BOT_TOKEN='x y' ts hi)"
 check "bad chat" "1 telegram-send: TELEGRAM_CHAT_ID is not a numeric chat id" "$(TELEGRAM_CHAT_ID='@me' ts hi)"

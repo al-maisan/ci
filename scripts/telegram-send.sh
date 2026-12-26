@@ -18,8 +18,9 @@ chat=${TELEGRAM_CHAT_ID:-}
 [[ -n $token && -n $chat ]] || die "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set (Actions and Dependabot secrets), no message sent"
 [[ $token =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]] || die "TELEGRAM_BOT_TOKEN has the wrong format"
 [[ $chat =~ ^-?[0-9]+$ ]] || die "TELEGRAM_CHAT_ID is not a numeric chat id"
-# Telegram's limit is 4096 characters.
-text=${text:0:4096}
+# Not cut: under the C locale a cut counts bytes and could split a UTF-8
+# character. The texts are short; one over Telegram's 4096 characters fails
+# the job (sending failed).
 
 api=${TELEGRAM_API:-https://api.telegram.org}
 printf 'url = "%s/bot%s/sendMessage"\n' "$api" "$token" |
