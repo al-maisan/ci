@@ -20,11 +20,20 @@ jobs:
     uses: ./.github/workflows/go-deps.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
     with:
       distro-images: '["ubuntu:26.04", "fedora:44"]'
-    secrets:
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-  # distro-images [] must skip distro-go (newsagent, dws, anarchy). Not on
-  # Dependabot PRs: its pr-opened would repeat self's message.
+  # distro-images [] must skip distro-go (newsagent, dws).
   self-no-distro:
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
     uses: ./.github/workflows/go-deps.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
+  # digest.yml's script with this run's token, without sending: shows that
+  # the token reads every repo in digest-repos.txt.
+  digest:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/digest.sh

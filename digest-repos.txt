@@ -1,0 +1,7 @@
+# Repos in the daily Telegram digest (scripts/digest.sh), owner/name.
+al-maisan/anarchy
+al-maisan/ci
+al-maisan/gmt-mail
+al-maisan/newsagent
+al-maisan/node-tracker
+verity-team/dws

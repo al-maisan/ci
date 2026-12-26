@@ -5,16 +5,11 @@
 #             (not on pull requests)
 #   distro-go build and vet with each distro's own Go (GOTOOLCHAIN=local), so
 #             a go.mod that needs a newer Go than a packaging target has fails
-#   notify    Telegram message when a check fails (schedule, or another run on
-#             the default branch; not on pull requests), and a weekly "OK"
-#             when the caller sets heartbeat. Schedules always run on the
-#             default branch; their payload need not carry the repository.
-#   pr-opened Telegram message when Dependabot opens a pull request
+# No messages from here: this repo's digest.yml sends one Telegram message a
+# day for all repos (failed runs, new Dependabot pull requests).
 # Scripts come from this repo at the commit the caller pinned.
 # Rules: pinned runner image, a token without permissions, actions pinned by
-# commit, no Go cache; the Telegram secrets reach only notify (default branch)
-# and pr-opened (no action, script fetched by commit hash), which run no code
-# of the calling repo.
+# commit, no Go cache, no secrets.
 name: go-deps
 
 on:
@@ -28,15 +23,6 @@ on:
         description: File with the release Go version (MAJOR.MINOR.PATCH), or a go.mod with a toolchain line
         type: string
         default: .go-version
-      heartbeat:
-        description: Send an "OK" message when all checks pass
-        type: boolean
-        default: false
-    secrets:
-      TELEGRAM_BOT_TOKEN:
-        required: false
-      TELEGRAM_CHAT_ID:
-        required: false
 
 permissions: {}
 
@@ -119,57 +105,3 @@ jobs:
         with:
           persist-credentials: false
       - run: go version && go build ./... && go vet ./...
-
-  notify:
-    needs: [vuln, go-patch, distro-go]
-    if: >-
-      always() && github.event_name != 'pull_request' &&
-      (github.event_name == 'schedule' ||
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
-      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || inputs.heartbeat)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: ${{ env.CI_DIR }}
-          persist-credentials: false
-      - env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-          RESULTS: "vuln: ${{ needs.vuln.result }}, go-patch: ${{ needs.go-patch.result }}, distro-go: ${{ needs.distro-go.result }}"
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          if [ "$FAILED" = true ]; then
-            text="❌ $GITHUB_REPOSITORY: dependency checks failed ($RESULTS) $RUN"
-          else
-            text="✅ $GITHUB_REPOSITORY: weekly dependency checks OK $RUN"
-          fi
-          "$CI_DIR/scripts/telegram-send.sh" "$text"
-
-  # No action in this job: on pull_request GitHub runs the PR's version of
-  # the calling workflow (and in this repo's self-test, of this file), and a
-  # Dependabot PR may change an action pin. The script comes from this repo
-  # at the pinned commit, fetched by its hash.
-  pr-opened:
-    if: >-
-      github.event_name == 'pull_request' && github.event.action == 'opened' &&
-      github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CI_REPO: ${{ job.workflow_repository }}
-          CI_SHA: ${{ job.workflow_sha }}
-          TITLE: ${{ github.event.pull_request.title }}
-          URL: ${{ github.event.pull_request.html_url }}
-        run: |
-          curl -fsSL --max-time 20 -o "$RUNNER_TEMP/telegram-send.sh" "https://raw.githubusercontent.com/$CI_REPO/$CI_SHA/scripts/telegram-send.sh"
-          bash "$RUNNER_TEMP/telegram-send.sh" "🔄 $GITHUB_REPOSITORY: Dependabot PR: $TITLE $URL"

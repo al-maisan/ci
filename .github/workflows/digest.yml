@@ -1,0 +1,50 @@
+# One Telegram message a day at most for all repos in digest-repos.txt:
+# Dependabot pull requests opened and failed runs on the default branch in the
+# last 24 hours (scripts/digest.sh), and "all quiet" on Mondays when there is
+# nothing else. 07:05 UTC, after the repos' 06:xx deps runs.
+# Rules: pinned runner image, actions pinned by commit; the token only reads
+# public data; the Telegram secrets reach only the step that sends.
+name: digest
+
+on:
+  schedule:
+    - cron: "5 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/digest.sh >"$RUNNER_TEMP/digest.txt"
+          cat "$RUNNER_TEMP/digest.txt"
+      - env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -s "$RUNNER_TEMP/digest.txt" ]; then
+            scripts/telegram-send.sh "$(cat "$RUNNER_TEMP/digest.txt")"
+          else
+            echo "digest: nothing to report, no message sent"
+          fi
+      # A broken digest would otherwise only show as a missing Monday message.
+      - if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: 'scripts/telegram-send.sh "❌ daily digest failed: $RUN"'
