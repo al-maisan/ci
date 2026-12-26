@@ -20,3 +20,9 @@ jobs:
     uses: ./.github/workflows/go-deps.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
     with:
       distro-images: '["ubuntu:26.04", "fedora:44"]'
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  # distro-images [] must skip distro-go (newsagent, dws, anarchy).
+  self-no-distro:
+    uses: ./.github/workflows/go-deps.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
