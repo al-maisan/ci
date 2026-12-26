@@ -9,16 +9,18 @@ Shared, hardened GitHub Actions workflows for the Go repos of al-maisan
 
 A Go repo calls two reusable workflows from here instead of copying CI steps:
 one builds and tests it, the other keeps it patched (vulnerable code, Go patch
-releases, distro Go versions, Telegram alerts). The security rules (no token
-permissions, pinned actions, pinned runner image) live in one place.
+releases, distro Go versions). One daily Telegram digest covers all repos.
+The security rules (no token permissions, pinned actions, pinned runner
+image) live in one place.
 
 | Workflow | What it does | Called from |
 |---|---|---|
 | [`go-ci.yml`](.github/workflows/go-ci.yml) | build and test: `go mod verify`, `go mod tidy -diff`, `make ci`; lints the repo's workflows | the repo's `ci.yml` |
-| [`go-deps.yml`](.github/workflows/go-deps.yml) | dependency checks: `govulncheck`, new Go patch release, build with each distro's Go; Telegram messages | the repo's `deps.yml` |
+| [`go-deps.yml`](.github/workflows/go-deps.yml) | dependency checks: `govulncheck`, new Go patch release, build with each distro's Go | the repo's `deps.yml` |
+| [`digest.yml`](.github/workflows/digest.yml) | one Telegram message a day for all repos in [`digest-repos.txt`](digest-repos.txt) | runs here, daily |
 
 Contents: [Quick start](#quick-start) ·
-[go-ci.yml](#go-ciyml) · [go-deps.yml](#go-depsyml) ·
+[go-ci.yml](#go-ciyml) · [go-deps.yml](#go-depsyml) · [digest.yml](#digestyml) ·
 [Versions and pinning](#versions-and-pinning) · [Security](#security) ·
 [Process](#process) · [Develop](#develop) · [Licence](#licence)
 
@@ -55,11 +57,7 @@ JOBS
 ✓ self-no-distro / go-patch in 7s (ID 160668384179)
 ✓ self / distro-go (fedora:44) in 41s (ID 160668384215)
 ✓ self / distro-go (ubuntu:26.04) in 32s (ID 160668384429)
-- self / pr-opened (ID 160668385557)
-- self-no-distro / pr-opened (ID 160668385608)
 - self-no-distro / distro-go (${{ matrix.image }}) (ID 160668385916)
-- self-no-distro / notify in 0s (ID 160668620358)
-- self / notify in 0s (ID 160668701692)
 ```
 
 ## go-ci.yml
@@ -123,8 +121,6 @@ Dependency checks. In the tags since `v1.0.0`.
 | `vuln` | `govulncheck` finds vulnerable code the repo calls, stdlib included (runs with the Go in `go-version-file`, default `.go-version`) | always | 15 min |
 | `go-patch` | a newer Go patch release of the minor in `go-version-file` (default `.go-version`; for a go.mod, its `toolchain` line) is out, or that minor is no longer supported | not on pull requests | 5 min |
 | `distro-go (<image>)` | the repo does not build or vet with a distro's own Go (`GOTOOLCHAIN=local`), e.g. go.mod needs Go 1.26.10 but Ubuntu ships 1.26.8 | when `distro-images` is set | 20 min |
-| `notify` | sends a Telegram message when a check failed or was cancelled, or a weekly "OK" (`heartbeat`) | not on pull requests | 5 min |
-| `pr-opened` | sends a Telegram message when Dependabot opens a pull request | pull requests | 5 min |
 
 `govulncheck` is the version this repo's `go.mod` pins. `go-patch` reads the
 release list from `https://go.dev/dl/?mode=json`. `distro-go` installs
@@ -137,22 +133,16 @@ release list from `https://go.dev/dl/?mode=json`. `distro-go` installs
 |---|---|---|---|
 | `distro-images` | string | `"[]"` | JSON list of `ubuntu:*`, `debian:*` or `fedora:*` images, e.g. `["ubuntu:26.04", "fedora:44"]`; `[]` (an empty list) skips `distro-go` |
 | `go-version-file` | string | `.go-version` | File with the release Go version (`MAJOR.MINOR.PATCH`), or a go.mod with a `toolchain` line |
-| `heartbeat` | boolean | `false` | Send an "OK" message when all checks pass |
 
 `distro-images` must list the real packaging targets. Any other image name
 fails `distro-go`.
 
 ### Secrets
 
-| Secret | Required | Meaning |
-|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | no | token of the Telegram bot that sends the messages |
-| `TELEGRAM_CHAT_ID` | no | numeric id of the chat that gets them |
-
-The workflow does not require the secrets, and the checks run without them.
-But `notify` and `pr-opened` fail when they have to send a message and a
-secret is missing, so a missing secret cannot hide an alert (`v1.0.0` and
-`v1.1.0` only warn).
+None since `v2.0.0`; failures reach Telegram through [digest.yml](#digestyml).
+Up to `v1.3.0` the jobs `notify` and `pr-opened` sent a message per failure
+and per Dependabot pull request, with the secrets `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_CHAT_ID`.
 
 Permissions: none (`permissions: {}` on the workflow and on every job).
 
@@ -166,25 +156,42 @@ on:
   pull_request:
   schedule:
     - cron: "17 */6 * * *"
-    - cron: "41 7 * * 1" # weekly heartbeat
   workflow_dispatch:
 permissions: {}
 jobs:
   deps:
-    uses: al-maisan/ci/.github/workflows/go-deps.yml@cd4474745f94090503c2d68a5a31d266b5140fd8 # v1.2.0
+    uses: al-maisan/ci/.github/workflows/go-deps.yml@<commit of the newest tag> # v2.0.0
     with:
       distro-images: '["ubuntu:26.04", "fedora:44", "fedora:45"]'
-      heartbeat: ${{ github.event.schedule == '41 7 * * 1' }}
-    secrets:
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 ```
 
-Set the secrets, typed at the prompt (never on the command line). Dependabot
-runs only see Dependabot secrets, so set both kinds:
+Add the repo to [`digest-repos.txt`](digest-repos.txt) so its failures and
+Dependabot pull requests reach the daily digest.
+
+## digest.yml
+
+Runs here every day at 07:05 UTC (and by hand: `gh workflow run digest.yml
+-R al-maisan/ci`). [`scripts/digest.sh`](scripts/digest.sh) reads each repo in
+[`digest-repos.txt`](digest-repos.txt) and lists, for the last 24 hours:
+
+- failed, cancelled or timed-out workflow runs on the default branch (not
+  pull request runs), one line per workflow with the count and the last run;
+  Dependabot's own update runs count as one workflow, "Dependabot updates";
+- Dependabot pull requests opened, at most 10 per repo.
+
+It sends one message, and none when there is nothing to report, except a
+short "all quiet" on Mondays, so a digest that stopped working shows within
+a week. A long digest is cut at whole lines below Telegram's 4096 characters.
+The repos are public, so the job's own token reads them (`actions: read`);
+`ci.yml` runs the script on every pull request, without sending, to show
+that. Open Dependabot alerts are not listed: reading them needs a token
+with access to each repo's security alerts.
+
+Only this repo needs the secrets, typed at the prompt (never on the command
+line):
 
 ```sh
-for app in actions dependabot; do for s in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do gh secret set $s --app $app -R al-maisan/<repo>; done; done
+for s in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do gh secret set $s --app actions -R al-maisan/ci; done
 ```
 
 ## Versions and pinning
@@ -205,7 +212,10 @@ for app in actions dependabot; do for s in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; 
 
 | Tag | Commit | Has |
 |---|---|---|
-| `v1.2.0` | `cd4474745f94090503c2d68a5a31d266b5140fd8` | `go-ci.yml`, `go-deps.yml`; use this one |
+| `v2.0.0` | see [tags](https://github.com/al-maisan/ci/tags) | `digest.yml`; no Telegram jobs in `go-deps.yml` (input `heartbeat` and the secrets removed); use this one |
+| `v1.3.0` | `612caf42fe97d6c780bbd92071dcb59d98b05bfc` | Go version in the cache key; one Telegram message per failure and per Dependabot pull request |
+| `v1.2.1` | `7479095fb276e75ce302e634818369c07c88562c` | `pr-opened` without actions |
+| `v1.2.0` | `cd4474745f94090503c2d68a5a31d266b5140fd8` | `go-ci.yml`, `go-deps.yml` |
 | `v1.1.0` | `5bf518b2da1111f9d8eb97c69b8162c50527c5c9` | `go-ci.yml`, `go-deps.yml`; do not use, see below |
 | `v1.0.0` | `9c30ca4e07e5a2907f0a287617ba4294794a7c4a` | `go-deps.yml`, before the hardening; do not use |
 
@@ -222,7 +232,7 @@ on.
 
 ## Security
 
-Rules for both workflows (as of `v1.2.0`):
+Rules for all workflows (as of `v2.0.0`):
 
 - **No token permissions.** `permissions: {}` on the workflow and on every
   job. The examples set it in the caller too.
@@ -243,9 +253,9 @@ Rules for both workflows (as of `v1.2.0`):
   uses no Go cache. The key is `go-<os>-<go version>-<hash of all
   go.mod/go.sum>`, so a Go bump starts a new cache; a repo's own job may
   restore the same key read-only (dws `dbtest`).
-- **Secrets stay away from the caller's code.** Secrets reach only the two
-  Telegram jobs, which run no code of the caller. `go-ci.yml` takes no
-  secrets.
+- **Secrets stay away from the caller's code.** `go-ci.yml` and `go-deps.yml`
+  take no secrets. Only the sending step of `digest.yml` gets the Telegram
+  secrets; it runs in this repo, on schedule or by hand, from `main`.
 - **The Telegram token never reaches a command line or the log.**
   `scripts/telegram-send.sh` passes it to curl on stdin, and refuses a token
   or chat id of the wrong format.
@@ -256,13 +266,13 @@ CI does; they get no secrets and a token without permissions.
 ## Process
 
 1. Dependabot opens a PR: security fixes at once, other updates every Monday
-   (one grouped PR; majors alone). Telegram message + GitHub Mobile push
-   (the PR is assigned).
+   (one grouped PR; majors alone). Listed in the next daily digest; GitHub
+   Mobile push at once (the PR is assigned).
 2. CI runs (`test`, `deps / vuln`, `deps / distro-go (...)`). Read the diff
    and the changelog, then `gh pr merge <n> -R al-maisan/<repo> --squash`.
    GitHub signs the squash commit, so no YubiKey touch.
-3. A failing scheduled check sends a Telegram message every 6 hours until it
-   is fixed:
+3. A failing scheduled check (every 6 hours) shows in the daily digest until
+   it is fixed:
    - `vuln`: bump the module (or Go) that has the fix.
    - `go-patch`: bump `.go-version` (anarchy: the toolchain line in go.mod) in a PR.
    - `distro-go`: see below.
