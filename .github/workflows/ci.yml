@@ -23,6 +23,8 @@ jobs:
     secrets:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-  # distro-images [] must skip distro-go (newsagent, dws, anarchy).
+  # distro-images [] must skip distro-go (newsagent, dws, anarchy). Not on
+  # Dependabot PRs: its pr-opened would repeat self's message.
   self-no-distro:
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     uses: ./.github/workflows/go-deps.yml # zizmor: ignore[self-repository] actionlint v1.7.12 rejects $/; no earlier step can change the workspace
