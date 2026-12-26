@@ -62,7 +62,7 @@ Without the secrets the checks still run; `notify` and `pr-opened` only warn.
 3. A failing scheduled check sends a Telegram message every 6 hours until it
    is fixed:
    - `vuln`: bump the module (or Go) that has the fix.
-   - `go-patch`: bump `.go-version` (gmt-mail: also `go-version` in ci.yml) in a PR.
+   - `go-patch`: bump `.go-version` (anarchy: the toolchain line in go.mod) in a PR.
    - `distro-go`: see below.
 4. Release, then deploy (newsagent: install on the host).
 5. No Monday "OK" message from a repo: its schedule may be off (GitHub turns
