@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Prints the daily digest of the repos in digest-repos.txt (or DIGEST_REPOS,
 # space-separated owner/name): open Dependabot pull requests opened and workflow
-# runs on the default branch that failed in the 26 hours before now (the
-# daily schedule may start late, and a run may still be going at the last
-# digest; an item may show twice), and a warning when a repo had no
-# scheduled run in that time (GitHub turns off the
-# schedules of a public repo after 60 days without activity). Prints
-# nothing when there is nothing to report, except a short "all quiet" on
-# Mondays, so a digest that stopped working shows within a week.
+# runs on the default branch that failed since the last successful digest.yml
+# run started, minus 2 hours (a run may still have been going then; an item
+# may show twice), and at least the last 26 hours. GitHub starts schedules
+# hours late at times, so a fixed window would miss items between two runs.
+# A gap is capped at 7 days. Also warns when a repo had no scheduled run in
+# the last 48 hours (GitHub turns off the schedules of a public repo after 60
+# days without activity). Prints nothing when there is nothing to report,
+# except a short "all quiet" on Mondays, so a digest that stopped working
+# shows within a week.
 # The repos are public; gh reads them with any token (GH_TOKEN).
 # Tests: DIGEST_NOW=<epoch seconds>.
 set -euo pipefail
@@ -32,7 +34,20 @@ dir=$(cd "$(dirname "$0")/.." && pwd)
 repos=${DIGEST_REPOS:-$(grep -v '^#' "$dir/digest-repos.txt")}
 now=${DIGEST_NOW:-$(date -u +%s)}
 [[ $now =~ ^[0-9]+$ ]] || die "DIGEST_NOW is not epoch seconds"
-since=$(date -u -d "@$((now - 26 * 3600))" +%Y-%m-%dT%H:%M:%SZ)
+# The workflow that sends this digest.
+digest_runs=repos/al-maisan/ci/actions/workflows/digest.yml/runs
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+last=$(gh api -X GET "$digest_runs" -f branch=main -f status=success -f per_page=1 | jq -r '.workflow_runs[0].run_started_at // empty') ||
+	die "cannot read the last digest run"
+from=$((now - 26 * 3600))
+if [[ -n $last ]]; then
+	[[ $last =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || die "bad last digest run time: $last"
+	last=$(date -u -d "$last" +%s)
+	((last - 2 * 3600 >= from)) || from=$((last - 2 * 3600))
+	((from >= now - 7 * 86400)) || from=$((now - 7 * 86400))
+fi
+since=$(iso "$from")
+sched_from=$(iso $((now - 48 * 3600)))
 
 lines=()
 for repo in $repos; do
@@ -58,10 +73,10 @@ for repo in $repos; do
 			else $last.name end) as $label |
 			"  ❌ \($label): \(length) failed, last \($last.html_url)"') ||
 		die "$repo: cannot read workflow runs"
-	scheduled=$(gh api -X GET "repos/$repo/actions/runs" -f event=schedule -f created=">=$since" -f per_page=1 |
+	scheduled=$(gh api -X GET "repos/$repo/actions/runs" -f event=schedule -f created=">=$sched_from" -f per_page=1 |
 		jq -er .total_count) || die "$repo: cannot read scheduled runs"
 	off=""
-	[[ $scheduled != 0 ]] || off="  ⚠️ no scheduled run in 26h: schedule off? Actions tab, \"Enable workflow\""
+	[[ $scheduled != 0 ]] || off="  ⚠️ no scheduled run in 48h: schedule off? Actions tab, \"Enable workflow\""
 	if [[ -n $prs || -n $runs || -n $off ]]; then
 		lines+=("" "$repo")
 		[[ -z $off ]] || lines+=("$off")
@@ -74,7 +89,7 @@ if ((${#lines[@]} == 0)); then
 	[[ $(date -u -d "@$now" +%u) != 1 ]] || echo "📋 Daily digest: all quiet (weekly sign of life)"
 	exit 0
 fi
-out="📋 Daily digest (last 26h)"
+out="📋 Daily digest since $(date -u -d "@$from" "+%b %-d %H:%M") UTC"
 for line in "${lines[@]}"; do
 	if (($(bytes "$out") + $(bytes "$line") + 40 > max_bytes)); then
 		out+=$'\n'"… cut, more on GitHub"

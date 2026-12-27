@@ -172,11 +172,12 @@ Dependabot pull requests reach the daily digest.
 
 Runs here every day at 07:05 UTC (and by hand: `gh workflow run digest.yml
 -R al-maisan/ci`). [`scripts/digest.sh`](scripts/digest.sh) reads each repo in
-[`digest-repos.txt`](digest-repos.txt) and lists, for the last 26 hours (the
-schedule may start late; an item can show on two days):
+[`digest-repos.txt`](digest-repos.txt) and lists, since the last successful
+digest run started (minus 2 hours, at least 26 hours, at most 7 days; GitHub
+starts schedules hours late at times, and an item can show on two days):
 
-- a warning when the repo had no scheduled run: GitHub turns off the
-  schedules of a public repo after 60 days without activity;
+- a warning when the repo had no scheduled run in the last 48 hours: GitHub
+  turns off the schedules of a public repo after 60 days without activity;
 - failed, cancelled or timed-out workflow runs on the default branch (not
   pull request runs), one line per workflow file with the count and the last
   run; GitHub's own Dependabot and CodeQL runs are named by kind;

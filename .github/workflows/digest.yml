@@ -1,7 +1,7 @@
 # One Telegram message a day at most for all repos in digest-repos.txt:
-# Dependabot pull requests opened and failed runs on the default branch in the
-# last 24 hours (scripts/digest.sh), and "all quiet" on Mondays when there is
-# nothing else. 07:05 UTC, after the repos' 06:xx deps runs.
+# Dependabot pull requests opened and failed runs on the default branch since
+# the last successful run of this workflow (scripts/digest.sh), and "all
+# quiet" on Mondays when there is nothing else. 07:05 UTC.
 # Rules: pinned runner image, actions pinned by commit; the token only reads
 # public data; the Telegram secrets reach only the step that sends.
 name: digest
