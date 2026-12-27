@@ -176,7 +176,7 @@ Runs here every day at 07:05 UTC (and by hand: `gh workflow run digest.yml
 digest run started (minus 2 hours, at least 26 hours, at most 7 days; GitHub
 starts schedules hours late at times, and an item can show on two days):
 
-- a warning when the repo had no scheduled run in the last 26 hours: GitHub
+- a warning when the repo had no scheduled run in the last 48 hours: GitHub
   turns off the schedules of a public repo after 60 days without activity;
 - failed, cancelled or timed-out workflow runs on the default branch (not
   pull request runs), one line per workflow file with the count and the last

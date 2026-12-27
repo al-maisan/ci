@@ -6,7 +6,7 @@
 # may show twice), and at least the last 26 hours. GitHub starts schedules
 # hours late at times, so a fixed window would miss items between two runs.
 # A gap is capped at 7 days. Also warns when a repo had no scheduled run in
-# the last 26 hours (GitHub turns off the schedules of a public repo after 60
+# the last 48 hours (GitHub turns off the schedules of a public repo after 60
 # days without activity). Prints nothing when there is nothing to report,
 # except a short "all quiet" on Mondays, so a digest that stopped working
 # shows within a week.
@@ -37,7 +37,7 @@ now=${DIGEST_NOW:-$(date -u +%s)}
 # The workflow that sends this digest.
 digest_runs=repos/al-maisan/ci/actions/workflows/digest.yml/runs
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
-last=$(gh api -X GET "$digest_runs" -f status=success -f per_page=1 | jq -r '.workflow_runs[0].run_started_at // empty') ||
+last=$(gh api -X GET "$digest_runs" -f branch=main -f status=success -f per_page=1 | jq -r '.workflow_runs[0].run_started_at // empty') ||
 	die "cannot read the last digest run"
 from=$((now - 26 * 3600))
 if [[ -n $last ]]; then
@@ -47,7 +47,7 @@ if [[ -n $last ]]; then
 	((from >= now - 7 * 86400)) || from=$((now - 7 * 86400))
 fi
 since=$(iso "$from")
-day_ago=$(iso $((now - 26 * 3600)))
+sched_from=$(iso $((now - 48 * 3600)))
 
 lines=()
 for repo in $repos; do
@@ -73,10 +73,10 @@ for repo in $repos; do
 			else $last.name end) as $label |
 			"  ❌ \($label): \(length) failed, last \($last.html_url)"') ||
 		die "$repo: cannot read workflow runs"
-	scheduled=$(gh api -X GET "repos/$repo/actions/runs" -f event=schedule -f created=">=$day_ago" -f per_page=1 |
+	scheduled=$(gh api -X GET "repos/$repo/actions/runs" -f event=schedule -f created=">=$sched_from" -f per_page=1 |
 		jq -er .total_count) || die "$repo: cannot read scheduled runs"
 	off=""
-	[[ $scheduled != 0 ]] || off="  ⚠️ no scheduled run in 26h: schedule off? Actions tab, \"Enable workflow\""
+	[[ $scheduled != 0 ]] || off="  ⚠️ no scheduled run in 48h: schedule off? Actions tab, \"Enable workflow\""
 	if [[ -n $prs || -n $runs || -n $off ]]; then
 		lines+=("" "$repo")
 		[[ -z $off ]] || lines+=("$off")

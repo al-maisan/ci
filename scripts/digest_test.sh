@@ -19,7 +19,7 @@ printf '%s\n' "$a" >>"$STUB_DIR/log"
 [[ ${STUB_FAIL:-} != "$a" ]] || exit 1
 case "$a" in
 "api -X GET search/issues "*repo:*) r=${a#*repo:} r=${r%% *} kind=search ;;
-"api -X GET repos/al-maisan/ci/actions/workflows/digest.yml/runs -f status=success -f per_page=1") r=digest kind=last ;;
+"api -X GET repos/al-maisan/ci/actions/workflows/digest.yml/runs -f branch=main -f status=success -f per_page=1") r=digest kind=last ;;
 "api -X GET repos/"*"/actions/runs -f event=schedule "*) r=${a#*repos/} r=${r%%/actions*} kind=sched ;;
 "api --paginate -X GET repos/"*"/actions/runs "*) r=${a#*repos/} r=${r%%/actions*} kind=runs ;;
 "api repos/"*) r=${a#api repos/} kind=repo ;;
@@ -52,7 +52,7 @@ quiet o/b
 check "nothing to report: no output" "0 " "$(dg $tue)"
 check "nothing on a Monday: sign of life" "0 📋 Daily digest: all quiet (weekly sign of life)" "$(dg $mon)"
 check "no digest run yet: open PRs of the last 26h, newest first" "1" "$(grep -c 'search/issues -f q=repo:o/a is:pr is:open author:app/dependabot created:>=2025-12-28T22:00:00Z -f sort=created -f order=desc' "$tmp/log")"
-check "scheduled runs of the last 26h" "1" "$(grep -c 'repos/o/b/actions/runs -f event=schedule -f created=>=2025-12-28T22:00:00Z -f per_page=1' "$tmp/log")"
+check "scheduled runs of the last 48h" "1" "$(grep -c 'repos/o/b/actions/runs -f event=schedule -f created=>=2025-12-28T00:00:00Z -f per_page=1' "$tmp/log")"
 check "all pages of default branch runs" "1" "$(grep -c 'api --paginate -X GET repos/o/b/actions/runs -f branch=main -f created=>=2025-12-28T22:00:00Z' "$tmp/log")"
 
 cat >"$tmp/o_b.search" <<'EOF'
@@ -102,8 +102,8 @@ echo '{"total_count":0}' >"$tmp/o_a.sched"
 check "no scheduled run: warning" "0 📋 Daily digest since Dec 27 22:00 UTC
 
 o/a
-  ⚠️ no scheduled run in 26h: schedule off? Actions tab, \"Enable workflow\"" "$(dg $mon)"
-check "scheduled runs unreadable: digest fails" "1 digest: o/a: cannot read scheduled runs" "$(STUB_FAIL='api -X GET repos/o/a/actions/runs -f event=schedule -f created=>=2025-12-28T22:00:00Z -f per_page=1' dg $tue)"
+  ⚠️ no scheduled run in 48h: schedule off? Actions tab, \"Enable workflow\"" "$(dg $mon)"
+check "scheduled runs unreadable: digest fails" "1 digest: o/a: cannot read scheduled runs" "$(STUB_FAIL='api -X GET repos/o/a/actions/runs -f event=schedule -f created=>=2025-12-28T00:00:00Z -f per_page=1' dg $tue)"
 quiet o/a
 check "gh fails: digest fails" "1 digest: o/a: cannot read workflow runs" "$(STUB_FAIL='api --paginate -X GET repos/o/a/actions/runs -f branch=main -f created=>=2025-12-28T22:00:00Z -f per_page=100' dg $tue)"
 check "bad repo name" "1 digest: bad repo name: o/a;x" "$(DIGEST_REPOS='o/a;x' dg $tue)"
@@ -119,7 +119,7 @@ check "late digest: since the last run minus 2h" "0 📋 Daily digest since Dec 
 o/a
   🔄 bump x https://g/p" "$(dg $tue)"
 check "late digest: runs since then" "1" "$(grep -c 'repos/o/a/actions/runs -f branch=main -f created=>=2025-12-28T18:00:00Z' "$tmp/log")"
-check "late digest: schedule check still 26h" "1" "$(grep -c 'repos/o/a/actions/runs -f event=schedule -f created=>=2025-12-28T22:00:00Z' "$tmp/log")"
+check "late digest: schedule check still 48h" "1" "$(grep -c 'repos/o/a/actions/runs -f event=schedule -f created=>=2025-12-28T00:00:00Z' "$tmp/log")"
 last 2025-12-29T21:00:00Z # 3h before $tue: a manual run
 dg $tue >/dev/null
 check "recent digest: still the last 26h" "1" "$(grep -c 'repo:o/a .*created:>=2025-12-28T22:00:00Z' "$tmp/log")"
@@ -128,7 +128,7 @@ dg $tue >/dev/null
 check "old digest: at most 7 days" "1" "$(grep -c 'repo:o/a .*created:>=2025-12-23T00:00:00Z' "$tmp/log")"
 last '2025-12-29 21:00'
 check "bad last run time" "1 digest: bad last digest run time: 2025-12-29 21:00" "$(dg $tue)"
-check "last run unreadable: digest fails" "1 digest: cannot read the last digest run" "$(STUB_FAIL='api -X GET repos/al-maisan/ci/actions/workflows/digest.yml/runs -f status=success -f per_page=1' dg $tue)"
+check "last run unreadable: digest fails" "1 digest: cannot read the last digest run" "$(STUB_FAIL='api -X GET repos/al-maisan/ci/actions/workflows/digest.yml/runs -f branch=main -f status=success -f per_page=1' dg $tue)"
 echo "$no_digest" >"$tmp/digest.last"
 unset DIGEST_REPOS
 first=$(grep -v -m1 '^#' "$dir/digest-repos.txt")
