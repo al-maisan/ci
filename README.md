@@ -105,7 +105,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: al-maisan/ci/.github/workflows/go-ci.yml@cd4474745f94090503c2d68a5a31d266b5140fd8 # v1.2.0
+    uses: al-maisan/ci/.github/workflows/go-ci.yml@<commit of the newest tag> # v2.0.1
     with:
       golangci-lint: v2.16.0
 ```
