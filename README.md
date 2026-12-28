@@ -105,7 +105,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    uses: al-maisan/ci/.github/workflows/go-ci.yml@cd4474745f94090503c2d68a5a31d266b5140fd8 # v1.2.0
+    uses: al-maisan/ci/.github/workflows/go-ci.yml@<commit of the newest tag> # v2.0.1
     with:
       golangci-lint: v2.16.0
 ```
@@ -160,7 +160,7 @@ on:
 permissions: {}
 jobs:
   deps:
-    uses: al-maisan/ci/.github/workflows/go-deps.yml@<commit of the newest tag> # v2.0.0
+    uses: al-maisan/ci/.github/workflows/go-deps.yml@<commit of the newest tag> # v2.0.1
     with:
       distro-images: '["ubuntu:26.04", "fedora:44", "fedora:45"]'
 ```
@@ -217,7 +217,8 @@ for s in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do gh secret set $s --app actions 
 
 | Tag | Commit | Has |
 |---|---|---|
-| `v2.0.0` | see [tags](https://github.com/al-maisan/ci/tags) | `digest.yml`; no Telegram jobs in `go-deps.yml` (input `heartbeat` and the secrets removed); use this one |
+| `v2.0.1` | see [tags](https://github.com/al-maisan/ci/tags) | `actions/setup-go` v7.1.0, `golangci-lint-action` v10.0.0; the digest reads back to its last successful run; use this one |
+| `v2.0.0` | `976e7dde73ebb234267bdc5bcac12c4803b7c9cf` | `digest.yml`; no Telegram jobs in `go-deps.yml` (input `heartbeat` and the secrets removed) |
 | `v1.3.0` | `612caf42fe97d6c780bbd92071dcb59d98b05bfc` | Go version in the cache key; one Telegram message per failure and per Dependabot pull request |
 | `v1.2.1` | `7479095fb276e75ce302e634818369c07c88562c` | `pr-opened` without actions |
 | `v1.2.0` | `cd4474745f94090503c2d68a5a31d266b5140fd8` | `go-ci.yml`, `go-deps.yml` |
@@ -237,7 +238,7 @@ on.
 
 ## Security
 
-Rules for all workflows (as of `v2.0.0`):
+Rules for all workflows (as of `v2.0.1`):
 
 - **No token permissions.** `permissions: {}` on the workflow and on every
   job. The examples set it in the caller too.
