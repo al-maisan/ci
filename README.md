@@ -4,8 +4,9 @@
 [![latest tag](https://img.shields.io/github/v/tag/al-maisan/ci?sort=semver)](https://github.com/al-maisan/ci/tags)
 [![licence: GPL-3.0](https://img.shields.io/github/license/al-maisan/ci)](LICENSE)
 
-Shared, hardened GitHub Actions workflows for the Go repos of al-maisan
-(gmt-mail, node-tracker, newsagent).
+Shared, hardened GitHub Actions workflows for Go repos: gmt-mail,
+node-tracker, newsagent and verity-team/dws call them; anarchy has its own
+workflows, and the daily digest covers it too.
 
 A Go repo calls two reusable workflows from here instead of copying CI steps:
 one builds and tests it, the other keeps it patched (vulnerable code, Go patch
